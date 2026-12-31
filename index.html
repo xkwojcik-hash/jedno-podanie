@@ -102,16 +102,16 @@ const levelRows=l=>4+Math.floor(l*.4);
 
 const ROWS=5, ease=k=>k*k*(3-2*k);  // tryb bez końca: pięć linii zawodników na jednym boisku
 function at(p,dt=0){            // położenie po czasie dt
-  if(p.from){const k=(p.mt+dt*p.rate)/p.md,b=path(p,dt);if(k>=1)return b;
-    const a=at(p.from,dt*p.rate),e=ease(Math.max(0,k));return[lerp(a[0],b[0],e),lerp(a[1],b[1],e)]}
+  if(p.from){const k=(p.mt+dt)/p.md,b=path(p,dt);if(k>=1)return b;
+    const a=at(p.from,dt*p.rate),e=ease(Math.max(0,k)),x=lerp(a[0],b[0],e);return[p.bow?clamp(x+p.bow*Math.sin(Math.PI*e),-178,178):x,lerp(a[1],b[1],e)]}
   return path(p,dt);
 }
-function route(p,q,speed=115){  // p przechodzi płynnie na trasę q
+function route(p,q,speed=115,bow=0){  // p przechodzi płynnie na trasę q
   const old={...p,rate:1};
   for(const k of['kind','x','y','A','B','w','f','on'])p[k]=q[k];
-  p.t=0;p.from=null;const a=at(old),b=at(p);p.from=old;p.mt=0;p.md=Math.max(1.5,Math.hypot(a[0]-b[0],a[1]-b[1])/speed);
+  p.t=0;p.from=null;p.bow=bow;const a=at(old),b=at(p);p.from=old;p.mt=0;p.md=Math.max(1.5,(Math.hypot(a[0]-b[0],a[1]-b[1])+Math.abs(bow)*.7)/speed);
 }
-function advance(p,d){p.t+=d;if(p.from){p.mt+=d;if(p.mt>=p.md)p.from=null;else advance(p.from,d)}}
+function advance(p,dt){const d=dt*p.rate;p.t+=d;if(p.from){p.mt+=dt;if(p.mt>=p.md)p.from=null;else advance(p.from,d)}}
 function path(p,dt){
   const t=p.t+dt*p.rate,a=p.w*t+p.f;
   if(p.kind==='m'){const q=at(p.on,dt);return[q[0]+p.A*Math.cos(a),q[1]+p.A*Math.sin(a)]}
@@ -119,11 +119,23 @@ function path(p,dt){
   return[p.x+p.A*Math.sin(a),p.y+p.B*Math.sin(2*a)];
 }
 function mover(kind,x,y,A,B,speed,r,extra){
-  return{kind,x,y,A,B,w:speed/Math.max(A,24)*(r()<.5?-1:1),f:r()*TAU,t:0,rate:1,R:RD,leg:0,ang:-Math.PI/2,...extra};
+  return{kind,x,y,A,B,w:speed/Math.max(A,24)*(r()<.5?-1:1),f:r()*TAU,t:0,rate:1,R:RD,from:null,mt:0,md:1,bow:0,leg:0,ang:-Math.PI/2,...extra};
 }
 function makeMate(i,c,r,side){
   const k=r()<.6?'h':'o',A=k==='h'?lerp(75,140,r()):lerp(55,105,r()),x=(HW-28-A)*(side?side*r():r()*2-1);
   return mover(k,x,-i*GAP,A,k==='h'?lerp(18,48,r()):lerp(32,58,r()),c.own*lerp(.85,1.2,r()),r,{team:0,no:2+Math.floor(r()*9),row:i});
+}
+// tryb bez końca: każdy zawodnik ma własny pas (linia i strona), więc koledzy nie wpadają na siebie
+const LANE=92, APART=80;
+function laneMate(row,side,c,r){
+  const s=G.split[row],lo=side<0?-168:s+LANE/2,hi=side<0?s-LANE/2:168,h=(hi-lo)/2,A=h*lerp(.75,1,r()),end=row===0?1:row===ROWS-1?-1:0;
+  return mover(r()<.6?'h':'o',(lo+hi)/2+(h-A)*(r()*2-1),-row*GAP-end*20,A,end?lerp(12,24,r()):lerp(24,48,r()),c.own*lerp(.85,1.2,r()),r,{team:0,no:2+Math.floor(r()*9),row,side});
+}
+function spread(ms,T){         // najmniejsza odległość tych zawodników od reszty drużyny w ciągu T sekund
+  let min=1e9;
+  for(let t=0;t<=T;t+=.1){const ps=G.mates.map(m=>at(m,t));
+    for(const m of ms){const i=G.mates.indexOf(m);ps.forEach((q,j)=>{if(j!==i)min=Math.min(min,Math.hypot(q[0]-ps[i][0],q[1]-ps[i][1]))})}}
+  return min;
 }
 function makeDefs(i,c,r,to,shot){
   const n=Math.min(c.max||9,Math.floor(c.def+r())),out=[];
@@ -174,8 +186,8 @@ const cur=()=>G.cur||G.mates[G.i], tgt=()=>G.tgt||G.mates[G.i+1], defs=()=>G.cur
 /* --- bez końca: ta sama drużyna, jedno boisko, kierunek zmienia się pod bramką --- */
 const pick=(a,r)=>a[Math.floor(r()*a.length)];
 function squad(){
-  const g=G,c=g.c(0);
-  for(let i=0;i<ROWS;i++)for(const s of[-1,1])g.mates.push(makeMate(i,c,g.r,s));
+  const g=G,c=g.c(0);g.split=[];
+  for(let i=0;i<ROWS;i++){g.split[i]=lerp(-45,45,g.r());for(const s of[-1,1])g.mates.push(laneMate(i,s,c,g.r))}
   for(let i=0;i<ROWS-1;i++)g.gaps.push(line(i,c));
   g.keep=[mover('h',0,-(ROWS-1)*GAP-62,34,3,40,g.r,{team:2}),mover('h',0,62,34,3,40,g.r,{team:3})];
   g.cur=g.mates[0];g.tgt=pick(g.mates.filter(m=>m.row===1),g.r);g.idle=1;
@@ -183,10 +195,18 @@ function squad(){
 function line(i,c){const g=G,q=k=>pick(g.mates.filter(m=>m.row===k),g.r);return buildGap(i,{...c,max:i===0||i===ROWS-2?2:3},g.r,q(i),q(i+1),false)}
 const free=m=>m!==G.cur&&m!==G.tgt&&!m.from&&!G.gaps.some(d=>d.some(e=>e.on===m));
 function roam(m){               // zawodnik bez piłki zmienia miejsce, często także linię
-  const g=G,c=g.c(g.i),o=g.mates.filter(q=>q!==m&&Math.abs(q.row-m.row)===1&&free(q));
-  const go=q=>route(q,makeMate(q.row,c,g.r));
-  if(o.length&&g.r()<.7){const q=pick(o,g.r);[q.row,m.row]=[m.row,q.row];go(q)}
-  go(m);
+  const g=G,c=g.c(g.i),o=g.mates.filter(q=>q!==m&&Math.abs(q.row-m.row)<2&&free(q));
+  const swap=(a,b)=>{[a.row,b.row]=[b.row,a.row];[a.side,b.side]=[b.side,a.side]};
+  if(o.length&&g.r()<.85)for(let k=0;k<8;k++){ // zamiana pozycji: mijają się łukiem, tylko gdy jest dość miejsca
+    const q=pick(o,g.r),sm={...m},sq={...q},w=lerp(48,78,g.r())*(g.r()<.5?-1:1);
+    swap(m,q);route(m,laneMate(m.row,m.side,c,g.r),115,w);route(q,laneMate(q.row,q.side,c,g.r),115,-w);
+    if(spread([m,q],Math.max(m.md,q.md)+.3)>APART)return;
+    Object.assign(m,sm);Object.assign(q,sq);
+  }
+  if(!m.from)for(let k=0;k<6;k++){               // inaczej nowa trasa w swoim pasie
+    const sm={...m};route(m,laneMate(m.row,m.side,c,g.r));
+    if(spread([m],m.md+1)>APART)return;Object.assign(m,sm);
+  }
 }
 function relay(){               // przyjęcie w trybie bez końca
   const g=G,old=g.cur,gap=Math.min(old.row,g.tgt.row);let turn=false;
@@ -194,7 +214,7 @@ function relay(){               // przyjęcie w trybie bez końca
   if(g.cur.row===0||g.cur.row===ROWS-1){turn=true;g.dir*=-1;g.pts+=3;if(state==='play'){say('Całe boisko! +3',at(g.cur)[0],at(g.cur)[1]-36);sfx.cheer()}}
   const c=g.mates.filter(m=>m.row===g.cur.row-g.dir&&m!==old),calmOnes=c.filter(m=>!m.from||m.md-m.mt<1);
   g.tgt=pick(calmOnes.length?calmOnes:c,g.r);
-  old.rate=1;roam(old);
+  old.rate=1;g.cur.rate=SLOW;roam(old);
   if(!turn){                    // minięta linia rywali ustawia się od nowa, z czasem trudniej
     const now=g.gaps[gap],nw=line(gap,g.c(g.i));
     nw.forEach((q,k)=>{if(now[k])route(now[k],q,150);else{const s=q.x<0?-1:1,n={...q,kind:'h',A:0,B:0,x:s*(HW+45)};route(n,q,150);now.push(n)}});
@@ -266,7 +286,7 @@ function step(dt){
   }
 }
 function tick(p,dt){
-  const a=at(p);advance(p,dt*p.rate);const b=at(p),dx=b[0]-a[0],dy=b[1]-a[1],m=Math.hypot(dx,dy);
+  const a=at(p);advance(p,dt);const b=at(p),dx=b[0]-a[0],dy=b[1]-a[1],m=Math.hypot(dx,dy);
   p.leg+=m*.16;
   if(m>.02){let d=Math.atan2(dy,dx)-p.ang;d=Math.atan2(Math.sin(d),Math.cos(d));p.ang+=d*Math.min(1,dt*9)}
 }
