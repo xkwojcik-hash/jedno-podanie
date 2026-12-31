@@ -1,6 +1,6 @@
 {
-  "name": "Jedno podanie",
-  "short_name": "Jedno podanie",
+  "name": "Tiki-Taka Challenge",
+  "short_name": "Tiki-Taka",
   "lang": "pl",
   "start_url": "./",
   "display": "standalone",
